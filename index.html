@@ -123,7 +123,26 @@ el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
 });
 document.querySelectorAll('.lane').forEach(l=>{l.addEventListener('dragover',e=>{e.preventDefault();l.classList.add('over')});l.addEventListener('dragleave',e=>{if(!l.contains(e.relatedTarget))l.classList.remove('over')});l.addEventListener('drop',e=>{e.preventDefault();l.classList.remove('over');moveDeal(e.dataTransfer.getData('text/plain'),l.dataset.stage)})});
 }
-function dealEditor(id){
+let speechSession=null;
+function stopDictation(){
+if(speechSession){let r=speechSession;speechSession=null;try{r.abort()}catch(e){}}
+}
+function toggleDictation(){
+const status=$('micStatus'),btn=$('micBtn'),note=$('dealNote');
+if(!status||!btn||!note)return;
+if(speechSession){try{speechSession.stop()}catch(e){stopDictation()}return}
+const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!Speech){status.textContent='Браузер не поддерживает диктовку. Попробуйте Chrome или системную диктовку.';return}
+if(!window.isSecureContext){status.textContent='Для микрофона откройте сайт по HTTPS.';return}
+let r=new Speech();speechSession=r;r.lang='ru-RU';r.continuous=true;r.interimResults=true;
+btn.textContent='■ Остановить';status.textContent='Запрос доступа к микрофону…';
+r.onstart=()=>{status.textContent='Слушаю…'};
+r.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){let t=e.results[i][0].transcript.trim();if(e.results[i].isFinal&&t){note.value=note.value.trimEnd()+(note.value.trim()?' ':'')+t}else interim+=t+' '}$('interim').textContent=interim};
+r.onerror=e=>{status.textContent=({'not-allowed':'Доступ к микрофону запрещён.','audio-capture':'Микрофон недоступен.','network':'Ошибка сети при распознавании.','no-speech':'Речь не распознана.'})[e.error]||'Ошибка распознавания речи.'};
+r.onend=()=>{if(speechSession===r)speechSession=null;btn.textContent='🎙 Диктовать';if(status.textContent==='Слушаю…'||status.textContent.startsWith('Запрос'))status.textContent='Диктовка остановлена';if($('interim'))$('interim').textContent=''};
+try{r.start()}catch(e){speechSession=null;btn.textContent='🎙 Диктовать';status.textContent='Не удалось запустить микрофон.'}
+}
+function dealEditor(id){stopDictation();
 let x=db.deals.find(a=>a.id===id)||{},c=db.clients.find(a=>a.id===x.client)||{};
 let v=(k,f='')=>esc(x[k]??f);
 $('modal').innerHTML='<div class="overlay"><div class="dialog" role="dialog" aria-modal="true"><div class="section"><h2>'+(id?'Карточка сделки':'Новая сделка')+'</h2>'+button('×','closeModal()')+'</div><form id="dealForm"><div class="fields">'+
@@ -133,7 +152,7 @@ $('modal').innerHTML='<div class="overlay"><div class="dialog" role="dialog" ari
 '<label class="field">Номер телефона<input name="phone" type="tel" value="'+esc(c.phone??x.phone??'')+'"></label>'+
 '<label class="field">Информация о клиенте<textarea name="info">'+esc(c.info??x.info??'')+'</textarea></label>'+
 '<label class="field">Приоритет<select name="priority"><option value="">Не указан</option>'+['А','В','С'].map(a=>'<option '+(a===(c.priority??x.priority)?'selected':'')+'>'+a+'</option>').join('')+'</select></label>'+
-'<label class="field">Примечание<textarea name="note">'+v('note')+'</textarea></label>'+
+ '<div class="field"><label for="dealNote">Примечание</label><textarea id="dealNote" name="note">'+v('note')+'</textarea><div class="actions"><button id="micBtn" type="button" class="btn" onclick="toggleDictation()">🎙 Диктовать</button><span id="micStatus" class="small" role="status"></span></div><span id="interim" class="small"></span><span class="small">При распознавании браузер может передавать аудио своему сервису.</span></div>'+
 '<label class="field">Бюджет, ₸<input name="amount" type="number" min="0" step="0.01" value="'+v('amount')+'"></label>'+
 '<label class="field">Дата создания<input type="date" name="created" value="'+esc(x.created||(!id?today():''))+'"></label>'+
 '<label class="field">Этап<select name="stage">'+stages.map(s=>'<option '+(s===(x.stage||stages[0])?'selected':'')+'>'+esc(s)+'</option>').join('')+'</select></label></div>'+
@@ -143,7 +162,7 @@ $('dealForm').onsubmit=e=>{e.preventDefault();let d=Object.fromEntries(new FormD
 if(!d.client){let a={id:uid(),name:d.clientName,phone:d.phone,info:d.info,priority:d.priority};db.clients.push(a);d.client=a.id}else{let a=db.clients.find(c=>c.id===d.client);if(a)Object.assign(a,{name:d.clientName,phone:d.phone,info:d.info,priority:d.priority})}
 let recordId=id||uid();if(id)Object.assign(x,d);else db.deals.push({...d,id:recordId,created:d.created||today()});let ok=save();closeModal();render();if(ok)toast('Сделка сохранена')};
 }
-function scheduleTask(id){
+function scheduleTask(id){stopDictation();
 let x=db.deals.find(a=>a.id===id);if(!x)return;
 $('modal').innerHTML='<div class="overlay"><div class="dialog" role="dialog" aria-modal="true"><div class="section"><h2>Назначить задачу</h2>'+button('×','closeModal()')+'</div><p class="muted">'+esc(x.name)+'</p><form id="taskForm"><div class="fields"><label class="field">Задача<input name="name" required value="Связаться с клиентом"></label><label class="field">Дата<input type="date" name="date" required value="'+today()+'"></label><label class="field">Время<input type="time" name="time" required value="10:00"></label></div><div class="actions">'+button('Назад','edit(\'deals\',\''+id+'\')')+'<button type="submit" class="btn primary">Создать задачу</button></div></form></div></div>';
 $('taskForm').onsubmit=e=>{e.preventDefault();let d=Object.fromEntries(new FormData(e.target));db.tasks.push({...d,id:uid(),deal:id,client:x.client||'',done:false});let ok=save();closeModal();render();if(ok)toast('Задача создана')};
@@ -163,7 +182,7 @@ else control='<input name="'+f+'" type="'+type+'" value="'+esc(v)+'" '+(req?'req
 return '<label class="field">'+label+control+'</label>'}).join('');
 $('modal').innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="dialog" role="dialog" aria-modal="true"><div class="section"><h2>'+(id?'Редактирование':'Новая запись')+' · '+labels[k]+'</h2>'+button('×','closeModal()')+'</div><form id="editor"><div class="fields">'+fields+'</div><div class="actions">'+(id?button('Удалить',"removeRecord('"+k+"','"+id+"')",'danger'):'')+button('Отмена','closeModal()')+'<button class="btn primary" type="submit">Сохранить</button></div></form></div></div>';
 $('editor').onsubmit=e=>{e.preventDefault();let data=Object.fromEntries(new FormData(e.target));if(!data.name.trim())return;data.name=data.name.trim();if('amount' in data)data.amount=Number(data.amount);if('done' in data)data.done=data.done==='true';if(id)Object.assign(x,data);else db[k].push({...data,id:uid()});let ok=save();closeModal();render();if(ok)toast('Запись сохранена')};$('editor').querySelector('input')?.focus()}
-function closeModal(){$('modal').innerHTML=''}
+function closeModal(){stopDictation();$('modal').innerHTML=''}
 function removeRecord(k,id){if(!confirm('Удалить запись? Это действие нельзя отменить. Связанные записи останутся.'))return;db[k]=db[k].filter(x=>x.id!==id);if(k==='clients')for(let t of ['deals','tasks','notes'])db[t].forEach(x=>{if(x.client===id)x.client=''});if(k==='deals')for(let t of ['tasks','notes','payments'])db[t].forEach(x=>{if(x.deal===id)x.deal=''});let ok=save();closeModal();render();if(ok)toast('Запись удалена')}
 function backup(){let blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});let url=URL.createObjectURL(blob);let a=document.createElement('a');a.href=url;a.download='eduvista-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 async function restore(input){let f=input.files[0];if(!f)return;try{let data=JSON.parse(await f.text());if(!valid(data))throw Error();if(confirm('Заменить текущие данные содержимым резервной копии?')){db=Object.fromEntries(kinds.map(k=>[k,data[k]]));let ok=save();render();if(ok)toast('Данные восстановлены')}}catch(e){toast('Не удалось прочитать резервную копию')}input.value=''}
