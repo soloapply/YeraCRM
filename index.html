@@ -30,6 +30,17 @@
 .lane .deal{margin:0;position:static;flex-shrink:0;border:1px solid #d5dce8;box-shadow:0 3px 9px #26365912;background:white;border-radius:12px}
 .lane .deal:hover{border-color:#8498d4;box-shadow:0 4px 12px #26365920}
 .pill.blue{background:#c9dfff;color:#174da9}.pill.yellow{background:#ffe28b;color:#694700}.pill.purple{background:#dfc8ff;color:#6230a6}.pill.green{background:#bdebd0;color:#16633a}.pill.gray{background:#dce1e9;color:#465166}
+
+.side{background:#e3edff;border-right-color:#c9daf6}
+.side .foot{border-color:#c4d5ee}
+.filterbox{position:relative;margin-bottom:16px}
+.filterbox summary{cursor:pointer;color:var(--accent);font-weight:600;padding:8px 0}
+.filterpanel{background:white;border:1px solid #cbd9ef;border-radius:14px;padding:16px;display:grid;gap:14px;box-shadow:var(--shadow)}
+.filtergrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}
+.choices{display:flex;gap:8px;flex-wrap:wrap}
+.choice{display:flex;align-items:center;gap:5px;background:#eef3ff;padding:5px 9px;border-radius:8px;font-size:13px}
+.choice input{accent-color:var(--accent)}
+.priority{display:inline-block;font-weight:700;border-radius:7px;padding:2px 8px;background:#e4ebff;color:#294ba5}
 </style>
 </head>
 <body>
@@ -50,6 +61,7 @@ const kinds=['clients','deals','tasks','notes','payments'];
 const key='eduvista-crm-v1';
 const fresh=()=>({clients:[],deals:[],tasks:[],notes:[],payments:[]});
 let db=fresh(),page='dashboard',query='',filter='',view='board';
+let dealFilters={stages:[],priorities:[],from:'',to:'',phone:'',name:''};
 const $=id=>document.getElementById(id);
 function valid(data){return data && kinds.every(k=>Array.isArray(data[k])&&data[k].every(x=>x&&typeof x==='object'&&typeof x.id==='string'&&/^[a-zA-Z0-9]+$/.test(x.id)))}
 try{const saved=JSON.parse(localStorage.getItem(key));if(valid(saved))db=saved}catch(e){}
@@ -62,18 +74,35 @@ function money(n){return new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}
 function toast(s){$('toast').textContent=s;$('toast').classList.remove('hidden');clearTimeout(window.tt);window.tt=setTimeout(()=>$('toast').classList.add('hidden'),3200)}
 function save(){try{localStorage.setItem(key,JSON.stringify(db));return true}catch(e){toast('Не удалось сохранить. Экспортируйте резервную копию.');return false}}
 function nameOf(k,id){return db[k].find(x=>x.id===id)?.name||'—'}
-function go(p){page=p;query='';filter='';closeModal();render()}
+function go(p){page=p;query='';filter='';filtersOpen=false;dealFilters={stages:[],priorities:[],from:'',to:'',phone:'',name:''};closeModal();render()}
 function nav(){ $('nav').innerHTML=Object.entries(labels).map(([k,v])=>'<button class="nav '+(k==='deals'?'mainnav ':'')+(page===k?'active':'')+'" onclick="go(\''+k+'\')"><span>'+icons[k]+'</span>'+v+'</button>').join('') }
 function button(s,fn,cls=''){return '<button type="button" class="btn '+cls+'" onclick="'+fn+'">'+s+'</button>'}
 function render(){nav();if(page==='dashboard')return dashboard();let singular={clients:'клиента',deals:'сделку',tasks:'задачу',notes:'примечание',payments:'платёж'}[page];
-$('main').innerHTML='<div class="top"><div><h1>'+labels[page]+'</h1><p class="muted">Управление · YeraEdu</p></div>'+button('+ Добавить '+singular,"edit('"+page+"')",'primary')+'</div><div class="toolbar"><input type="search" id="search" placeholder="Поиск…" value="'+esc(query)+'" oninput="query=this.value;list()">'+(page==='deals'?'<select onchange="filter=this.value;list()"><option value="">Все этапы</option>'+stages.map(s=>'<option '+(filter===s?'selected':'')+'>'+esc(s)+'</option>').join('')+'</select>'+button(view==='board'?'Таблица':'Воронка',"view=view==='board'?'table':'board';render()"):'')+(page==='tasks'?'<select onchange="filter=this.value;list()"><option value="">Все задачи</option><option value="open" '+(filter==='open'?'selected':'')+'>Открытые</option><option value="done" '+(filter==='done'?'selected':'')+'>Выполненные</option></select>':'')+'</div><div id="list"></div>';list()}
-function matches(x){return [x.name,x.phone,x.email,x.country,x.text,x.stage,x.date,nameOf('clients',x.client),nameOf('deals',x.deal)].join(' ').toLowerCase().includes(query.toLowerCase().trim())}
+$('main').innerHTML='<div class="top"><div><h1>'+labels[page]+'</h1><p class="muted">Управление · YeraEdu</p></div>'+button('+ Добавить '+singular,"edit('"+page+"')",'primary')+'</div><div class="toolbar"><input type="search" id="search" '+(page==='deals'?'onfocus="openFilters()" onclick="openFilters()"':'')+' placeholder="Поиск…" value="'+esc(query)+'" oninput="query=this.value;list()">'+(page==='deals'?button(view==='board'?'Таблица':'Воронка',"view=view==='board'?'table':'board';render()"):'')+(page==='tasks'?'<select onchange="filter=this.value;list()"><option value="">Все задачи</option><option value="open" '+(filter==='open'?'selected':'')+'>Открытые</option><option value="done" '+(filter==='done'?'selected':'')+'>Выполненные</option></select>':'')+'</div>'+(page==='deals'?filterPanel():'')+'<div id="list"></div>';list()}
+function clientFor(x){return db.clients.find(c=>c.id===x.client)||{}}
+function priorityOf(x){return clientFor(x).priority??x.priority??''}
+function matches(x){let c=page==='deals'?clientFor(x):{};let base=[x.name,x.phone,x.email,x.country,x.text,x.stage,x.date,x.clientName,c.name,c.phone,priorityOf(x),nameOf('clients',x.client),nameOf('deals',x.deal)].join(' ').toLowerCase();if(!base.includes(query.toLowerCase().trim()))return false;
+if(page!=='deals')return true;
+let f=dealFilters,created=x.created||'';
+return (!f.stages.length||f.stages.includes(x.stage))&&(!f.priorities.length||f.priorities.includes(priorityOf(x)))&&(!f.from||created>=f.from)&&(!f.to||(created&&created<=f.to))&&(!f.phone||String(c.phone||x.phone||'').replace(/\D/g,'').includes(f.phone.replace(/\D/g,'')))&&(!f.name||String(c.name||x.clientName||'').toLowerCase().includes(f.name.toLowerCase().trim()));
+}
+function filterPanel(){
+let f=dealFilters;
+let choices=(items,key)=>items.map(v=>'<label class="choice"><input type="checkbox" '+(f[key].includes(v)?'checked':'')+' onchange="toggleFilter(\''+key+'\',this.value,this.checked)" value="'+esc(v)+'">'+esc(v)+'</label>').join('');
+return '<details id="dealFilters" class="filterbox" ontoggle="filtersOpen=this.open" '+(filtersOpen?'open':'')+'><summary>Фильтры сделок</summary><div class="filterpanel"><div><b>Этапы</b><div class="choices">'+choices(stages,'stages')+'</div></div><div><b>Приоритет</b><div class="choices">'+choices(['А','В','С'],'priorities')+'</div></div><div class="filtergrid">'+
+[['from','Создано с','date'],['to','Создано по','date'],['phone','Номер телефона','tel'],['name','Имя клиента','text']].map(([k,l,t])=>'<label class="field">'+l+'<input type="'+t+'" value="'+esc(f[k])+'" oninput="dealFilters[\''+k+'\']=this.value;list()"></label>').join('')+
+'</div><div>'+button('Сбросить фильтры','resetFilters()')+'</div></div></details>';
+}
+let filtersOpen=false;
+function openFilters(){filtersOpen=true;if($('dealFilters'))$('dealFilters').open=true}
+function toggleFilter(k,v,on){dealFilters[k]=on?[...new Set([...dealFilters[k],v])]:dealFilters[k].filter(x=>x!==v);list()}
+function resetFilters(){dealFilters={stages:[],priorities:[],from:'',to:'',phone:'',name:''};filtersOpen=true;render()}
 function list(){let rows=db[page].filter(matches);if(page==='deals'&&filter)rows=rows.filter(x=>x.stage===filter);if(page==='tasks'&&filter)rows=rows.filter(x=>filter==='done'?x.done:!x.done);
 if(page==='deals'&&view==='board'){
-$('list').innerHTML='<div class="kanban">'+stages.filter(s=>!filter||filter===s).map(s=>{
+$('list').innerHTML='<div class="kanban">'+stages.filter(s=>!dealFilters.stages.length||dealFilters.stages.includes(s)).map(s=>{
 let group=rows.filter(x=>x.stage===s);
 return '<div class="lane '+stageClass(s)+'" data-stage="'+esc(s)+'"><div class="stagehead"><h3>'+esc(s)+'</h3><span class="stagecount">'+group.length+'</span></div>'+group.map(x=>
-'<div class="deal" draggable="true" data-id="'+esc(x.id)+'"><button type="button" class="dealopen" onclick="edit(\'deals\',\''+x.id+'\')"><b>'+esc(x.name)+'</b><div class="small">'+esc(db.clients.find(c=>c.id===x.client)?.name||x.clientName||'—')+'</div><div>'+money(x.amount)+'</div></button><div class="small draghint">Перетащить</div></div>').join('')+'</div>'}).join('')+'</div>';
+'<div class="deal" draggable="true" data-id="'+esc(x.id)+'"><button type="button" class="dealopen" onclick="edit(\'deals\',\''+x.id+'\')"><b>'+esc(x.name)+'</b><div class="small">'+esc(db.clients.find(c=>c.id===x.client)?.name||x.clientName||'—')+'</div><div>'+money(x.amount)+'</div><div class="small">Приоритет: '+esc(priorityOf(x)||'—')+'</div></button><div class="small draghint">Перетащить</div></div>').join('')+'</div>'}).join('')+'</div>';
 bindBoard();return}
 let columns={clients:['Имя','Телефон','Email','Страна'],deals:['Сделка','Клиент','Этап','Сумма'],tasks:['Задача','Клиент','Срок','Статус'],notes:['Примечание','Клиент','Сделка','Дата'],payments:['Платёж','Сделка','Сумма','Дата']}[page];
 function cells(x){switch(page){case 'clients':return [esc(x.name),esc(x.phone||'—'),esc(x.email||'—'),esc(x.country||'—')];case 'deals':return [esc(x.name),esc(nameOf('clients',x.client)),'<span class="pill '+stageClass(x.stage)+'">'+esc(x.stage)+'</span>',money(x.amount)];case 'tasks':return [esc(x.name),esc(nameOf('clients',x.client)),dateText(x.date)+(x.time?' '+esc(x.time):''),'<span class="pill '+(x.done?'good':x.date&&x.date<today()?'late':'')+'">'+(x.done?'Выполнено':x.date&&x.date<today()?'Просрочено':'Открыто')+'</span>'];case 'notes':return [esc(x.name),esc(nameOf('clients',x.client)),esc(nameOf('deals',x.deal)),dateText(x.date)];case 'payments':return [esc(x.name),esc(nameOf('deals',x.deal)),money(x.amount),dateText(x.date)]}}
@@ -100,17 +129,19 @@ let v=(k,f='')=>esc(x[k]??f);
 $('modal').innerHTML='<div class="overlay"><div class="dialog" role="dialog" aria-modal="true"><div class="section"><h2>'+(id?'Карточка сделки':'Новая сделка')+'</h2>'+button('×','closeModal()')+'</div><form id="dealForm"><div class="fields">'+
 '<label class="field">Название сделки<input name="name" required value="'+v('name')+'"></label>'+
 '<label class="field">Клиент из списка<select id="clientPick" name="client"><option value="">Новый / не выбран</option>'+db.clients.map(a=>'<option value="'+esc(a.id)+'" '+(a.id===x.client?'selected':'')+'>'+esc(a.name)+'</option>').join('')+'</select></label>'+
-'<label class="field">Имя клиента<input name="clientName" value="'+v('clientName',c.name||'')+'" required></label>'+
-'<label class="field">Номер телефона<input name="phone" type="tel" value="'+v('phone',c.phone||'')+'"></label>'+
-'<label class="field">Информация о клиенте<textarea name="info">'+v('info',c.info||'')+'</textarea></label>'+
+'<label class="field">Имя клиента<input name="clientName" value="'+esc(c.name||x.clientName||'')+'" required></label>'+
+'<label class="field">Номер телефона<input name="phone" type="tel" value="'+esc(c.phone??x.phone??'')+'"></label>'+
+'<label class="field">Информация о клиенте<textarea name="info">'+esc(c.info??x.info??'')+'</textarea></label>'+
+'<label class="field">Приоритет<select name="priority"><option value="">Не указан</option>'+['А','В','С'].map(a=>'<option '+(a===(c.priority??x.priority)?'selected':'')+'>'+a+'</option>').join('')+'</select></label>'+
 '<label class="field">Примечание<textarea name="note">'+v('note')+'</textarea></label>'+
 '<label class="field">Бюджет, ₸<input name="amount" type="number" min="0" step="0.01" value="'+v('amount')+'"></label>'+
+'<label class="field">Дата создания<input type="date" name="created" value="'+esc(x.created||(!id?today():''))+'"></label>'+
 '<label class="field">Этап<select name="stage">'+stages.map(s=>'<option '+(s===(x.stage||stages[0])?'selected':'')+'>'+esc(s)+'</option>').join('')+'</select></label></div>'+
 '<div class="actions">'+(id?button('＋ Задача','scheduleTask(\''+id+'\')')+button('Удалить','removeRecord(\'deals\',\''+id+'\')','danger'):'')+button('Отмена','closeModal()')+'<button class="btn primary" type="submit">Сохранить</button></div></form></div></div>';
-$('clientPick').onchange=e=>{let a=db.clients.find(c=>c.id===e.target.value);if(a){let f=$('dealForm');f.elements.clientName.value=a.name||'';f.elements.phone.value=a.phone||'';f.elements.info.value=a.info||''}};
+$('clientPick').onchange=e=>{let a=db.clients.find(c=>c.id===e.target.value);if(a){let f=$('dealForm');f.elements.clientName.value=a.name||'';f.elements.phone.value=a.phone||'';f.elements.info.value=a.info||'';f.elements.priority.value=a.priority||''}};
 $('dealForm').onsubmit=e=>{e.preventDefault();let d=Object.fromEntries(new FormData(e.target));d.amount=Number(d.amount)||0;
-if(!d.client){let a={id:uid(),name:d.clientName,phone:d.phone,info:d.info};db.clients.push(a);d.client=a.id}else{let a=db.clients.find(c=>c.id===d.client);if(a)Object.assign(a,{name:d.clientName,phone:d.phone,info:d.info})}
-let recordId=id||uid();if(id)Object.assign(x,d);else db.deals.push({...d,id:recordId});let ok=save();closeModal();render();if(ok)toast('Сделка сохранена')};
+if(!d.client){let a={id:uid(),name:d.clientName,phone:d.phone,info:d.info,priority:d.priority};db.clients.push(a);d.client=a.id}else{let a=db.clients.find(c=>c.id===d.client);if(a)Object.assign(a,{name:d.clientName,phone:d.phone,info:d.info,priority:d.priority})}
+let recordId=id||uid();if(id)Object.assign(x,d);else db.deals.push({...d,id:recordId,created:d.created||today()});let ok=save();closeModal();render();if(ok)toast('Сделка сохранена')};
 }
 function scheduleTask(id){
 let x=db.deals.find(a=>a.id===id);if(!x)return;
@@ -120,13 +151,13 @@ $('taskForm').onsubmit=e=>{e.preventDefault();let d=Object.fromEntries(new FormD
 function moveDeal(id,s){let x=db.deals.find(x=>x.id===id);if(x&&stages.includes(s)){x.stage=s;save();render()}}
 function toggleTask(id){let x=db.tasks.find(x=>x.id===id);if(x){x.done=!x.done;save();render()}}
 const configs={
-clients:[['name','Имя клиента','text',true],['phone','Телефон','tel'],['email','Email','email'],['country','Страна / направление','text'],['info','Информация о клиенте','textarea']],
+clients:[['name','Имя клиента','text',true],['phone','Телефон','tel'],['email','Email','email'],['country','Страна / направление','text'],['info','Информация о клиенте','textarea'],['priority','Приоритет','priority']],
 deals:[['name','Название сделки','text',true],['client','Клиент','clients'],['stage','Этап','stages'],['amount','Стоимость, ₸','number']],
 tasks:[['name','Название задачи','text',true],['client','Клиент','clients'],['deal','Сделка','deals'],['date','Дата связи','date'],['time','Время связи','time'],['done','Статус','status']],
 notes:[['name','Заголовок','text',true],['client','Клиент','clients'],['deal','Сделка','deals'],['date','Дата','date'],['text','Текст','textarea']],
 payments:[['name','Название платежа','text',true],['deal','Сделка','deals'],['amount','Сумма, ₸','number',true],['date','Дата','date']]};
 function edit(k,id){if(k==='deals')return dealEditor(id);let x=db[k].find(a=>a.id===id)||{};let fields=configs[k].map(([f,label,type,req])=>{let v=x[f]??(type==='date'?today():type==='stages'?stages[0]:type==='status'?false:'');let control;
-if(['clients','deals','stages','status'].includes(type)){let opts=type==='stages'?stages.map(s=>[s,s]):type==='status'?[['false','Открыто'],['true','Выполнено']]:db[type].map(a=>[a.id,a.name]);control='<select name="'+f+'">'+(['clients','deals'].includes(type)?'<option value="">Не выбран</option>':'')+opts.map(([a,b])=>'<option value="'+esc(a)+'" '+(String(v)===String(a)?'selected':'')+'>'+esc(b)+'</option>').join('')+'</select>'}
+if(['clients','deals','stages','status','priority'].includes(type)){let opts=type==='stages'?stages.map(s=>[s,s]):type==='priority'?['А','В','С'].map(a=>[a,a]):type==='status'?[['false','Открыто'],['true','Выполнено']]:db[type].map(a=>[a.id,a.name]);control='<select name="'+f+'">'+(['clients','deals','priority'].includes(type)?'<option value="">Не выбран</option>':'')+opts.map(([a,b])=>'<option value="'+esc(a)+'" '+(String(v)===String(a)?'selected':'')+'>'+esc(b)+'</option>').join('')+'</select>'}
 else if(type==='textarea')control='<textarea name="'+f+'">'+esc(v)+'</textarea>';
 else control='<input name="'+f+'" type="'+type+'" value="'+esc(v)+'" '+(req?'required ':'')+(type==='number'?'min="0" step="0.01" ':'')+'>';
 return '<label class="field">'+label+control+'</label>'}).join('');
