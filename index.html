@@ -90,6 +90,7 @@ input,textarea,select{border-color:#cfddeb;border-radius:9px}
 @media(min-width:1100px){.card{min-height:152px}}
 @media(max-width:1050px){.side{width:205px}.dashcols{grid-template-columns:1fr}}
 @media(max-width:700px){.side{width:100%;padding:14px;gap:10px}.brand{border:0;padding:0}.brand b{font-size:21px}.nav{min-height:auto;padding:8px 10px}.main{padding:22px 14px}.top h1{font-size:28px}.card{min-height:100px;padding:12px}.metric{font-size:23px}.panel{padding:15px}.barrow{grid-template-columns:115px 1fr 20px}}
+.btn.whatsapp{color:#176b45;background:#e2f6e9;border-color:#b5dfc5}.btn.whatsapp:hover{background:#ccefd9}
 </style>
 </head>
 <body>
@@ -192,6 +193,13 @@ r.onerror=e=>{status.textContent=({'not-allowed':'Доступ к микрофо
 r.onend=()=>{if(speechSession===r)speechSession=null;btn.textContent='🎙 Диктовать';if(status.textContent==='Слушаю…'||status.textContent.startsWith('Запрос'))status.textContent='Диктовка остановлена';if($('interim'))$('interim').textContent=''};
 try{r.start()}catch(e){speechSession=null;btn.textContent='🎙 Диктовать';status.textContent='Не удалось запустить микрофон.'}
 }
+function openWhatsApp(formId){
+const form=$(formId),raw=form?.elements.namedItem('phone')?.value.trim()||'';
+let digits=raw.replace(/\D/g,'');
+if(raw.startsWith('00'))digits=digits.slice(2);
+if(!/^[1-9]\d{7,14}$/.test(digits)){toast('Укажи номер с кодом страны, например +7 777 123 45 67.');return}
+window.open('https://wa.me/'+digits,'_blank','noopener,noreferrer');
+}
 function dealEditor(id){stopDictation();
 let x=db.deals.find(a=>a.id===id)||{},c=db.clients.find(a=>a.id===x.client)||{};
 let v=(k,f='')=>esc(x[k]??f);
@@ -199,7 +207,7 @@ $('modal').innerHTML='<div class="overlay"><div class="dialog" role="dialog" ari
 '<label class="field">Название сделки<input name="name" required value="'+v('name')+'"></label>'+
 '<label class="field">Клиент из списка<select id="clientPick" name="client"><option value="">Новый / не выбран</option>'+db.clients.map(a=>'<option value="'+esc(a.id)+'" '+(a.id===x.client?'selected':'')+'>'+esc(a.name)+'</option>').join('')+'</select></label>'+
 '<label class="field">Имя клиента<input name="clientName" value="'+esc(c.name||x.clientName||'')+'" required></label>'+
-'<label class="field">Номер телефона<input name="phone" type="tel" value="'+esc(c.phone??x.phone??'')+'"></label>'+
+'<label class="field">Номер телефона<input name="phone" type="tel" value="'+esc(c.phone??x.phone??'')+'"></label><div>'+button('🟢 WhatsApp',"openWhatsApp('dealForm')",'whatsapp')+'</div>'+
 '<label class="field">Информация о клиенте<textarea name="info">'+esc(c.info??x.info??'')+'</textarea></label>'+
 '<label class="field">Приоритет<select name="priority"><option value="">Не указан</option>'+['А','В','С'].map(a=>'<option '+(a===(c.priority??x.priority)?'selected':'')+'>'+a+'</option>').join('')+'</select></label>'+
  '<div class="field"><label for="dealNote">Примечание</label><textarea id="dealNote" name="note">'+v('note')+'</textarea><div class="actions"><button id="micBtn" type="button" class="btn" onclick="toggleDictation()">🎙 Диктовать</button><span id="micStatus" class="small" role="status"></span></div><span id="interim" class="small"></span><span class="small">При распознавании браузер может передавать аудио своему сервису.</span></div>'+
@@ -230,7 +238,7 @@ if(['clients','deals','stages','status','priority'].includes(type)){let opts=typ
 else if(type==='textarea')control='<textarea name="'+f+'">'+esc(v)+'</textarea>';
 else control='<input name="'+f+'" type="'+type+'" value="'+esc(v)+'" '+(req?'required ':'')+(type==='number'?'min="0" step="0.01" ':'')+'>';
 return '<label class="field">'+label+control+'</label>'}).join('');
-$('modal').innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="dialog" role="dialog" aria-modal="true"><div class="section"><h2>'+(id?'Редактирование':'Новая запись')+' · '+labels[k]+'</h2>'+button('×','closeModal()')+'</div><form id="editor"><div class="fields">'+fields+'</div><div class="actions">'+(id?button('Удалить',"removeRecord('"+k+"','"+id+"')",'danger'):'')+button('Отмена','closeModal()')+'<button class="btn primary" type="submit">Сохранить</button></div></form></div></div>';
+$('modal').innerHTML='<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="dialog" role="dialog" aria-modal="true"><div class="section"><h2>'+(id?'Редактирование':'Новая запись')+' · '+labels[k]+'</h2>'+button('×','closeModal()')+'</div><form id="editor"><div class="fields">'+fields+(k==='clients'?'<div>'+button('🟢 WhatsApp',"openWhatsApp('editor')",'whatsapp')+'</div>':'')+'</div><div class="actions">'+(id?button('Удалить',"removeRecord('"+k+"','"+id+"')",'danger'):'')+button('Отмена','closeModal()')+'<button class="btn primary" type="submit">Сохранить</button></div></form></div></div>';
 $('editor').onsubmit=e=>{e.preventDefault();let data=Object.fromEntries(new FormData(e.target));if(!data.name.trim())return;data.name=data.name.trim();if('amount' in data)data.amount=Number(data.amount);if('done' in data)data.done=data.done==='true';if(id)Object.assign(x,data);else db[k].push({...data,id:uid()});let ok=save();closeModal();render();if(ok)toast('Запись сохранена')};$('editor').querySelector('input')?.focus()}
 function closeModal(){stopDictation();$('modal').innerHTML=''}
 function removeRecord(k,id){if(!confirm('Удалить запись? Это действие нельзя отменить. Связанные записи останутся.'))return;db[k]=db[k].filter(x=>x.id!==id);if(k==='clients')for(let t of ['deals','tasks','notes'])db[t].forEach(x=>{if(x.client===id)x.client=''});if(k==='deals')for(let t of ['tasks','notes','payments'])db[t].forEach(x=>{if(x.deal===id)x.deal=''});let ok=save();closeModal();render();if(ok)toast('Запись удалена')}
